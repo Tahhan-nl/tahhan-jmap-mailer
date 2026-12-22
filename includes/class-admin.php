@@ -30,6 +30,10 @@ class Postwave_Admin {
 		add_action( 'admin_post_postwave_delete_rule',    array( $this, 'delete_rule' ) );
 		add_action( 'admin_post_postwave_reorder_rules',  array( $this, 'reorder_rules' ) );
 		add_action( 'wp_ajax_postwave_test_account',      array( $this, 'ajax_test_account' ) );
+		// v1.5: stats dashboard + improved log table.
+		add_action( 'wp_ajax_postwave_get_stats',           array( $this, 'ajax_get_stats' ) );
+		add_action( 'wp_ajax_postwave_get_log',             array( $this, 'ajax_get_log' ) );
+		add_action( 'admin_post_postwave_export_log_filtered', array( $this, 'export_log_filtered' ) );
 	}
 
 	public function register_page() {
@@ -76,6 +80,8 @@ class Postwave_Admin {
 			'identity_name'    => sanitize_text_field( $in['identity_name'] ?? '' ),
 			'identity_email'   => sanitize_email( $in['identity_email'] ?? '' ),
 			'tracking_enabled' => ! empty( $in['tracking_enabled'] ) ? 1 : 0,
+			// v1.5: log cap (100–10 000 entries).
+			'log_cap'          => max( 100, min( 10000, (int) ( $in['log_cap'] ?? 500 ) ) ),
 			// Preserve wizard dismissal flag; also mark dismissed when a server_url is saved.
 			'wizard_dismissed' => ! empty( $old['wizard_dismissed'] ) || ! empty( $in['server_url'] ) ? 1 : 0,
 		);
@@ -110,11 +116,27 @@ class Postwave_Admin {
 			true
 		);
 
+		// v1.5: stats JS (only on stats tab to avoid unnecessary load).
+		$current_tab = isset( $_GET['tab'] ) ? sanitize_key( $_GET['tab'] ) : 'general'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( 'stats' === $current_tab ) {
+			wp_enqueue_script(
+				'postwave-stats',
+				POSTWAVE_PLUGIN_URL . 'assets/js/postwave-stats.js',
+				array( 'postwave-admin' ),
+				POSTWAVE_VERSION,
+				true
+			);
+		}
+
 		wp_localize_script( 'postwave-admin', 'postwave', array(
 			'ajax_url'           => admin_url( 'admin-ajax.php' ),
 			'nonce'              => wp_create_nonce( 'postwave_test' ),
 			'identities_nonce'   => wp_create_nonce( 'postwave_fetch_identities' ),
 			'test_account_nonce' => wp_create_nonce( 'postwave_test_account' ),
+			'stats_nonce'        => wp_create_nonce( 'postwave_get_stats' ),
+			'get_log_nonce'      => wp_create_nonce( 'postwave_get_log' ),
+			'export_log_nonce'   => wp_create_nonce( 'postwave_export_log_filtered' ),
+			'rule_badges'        => Postwave_Mail_Log::get_rule_badge_data(),
 			'i18n'               => array(
 				'account'      => __( 'Account', 'tahhan-jmap-mailer' ),
 				'identity'     => __( 'Identity', 'tahhan-jmap-mailer' ),
@@ -139,7 +161,6 @@ class Postwave_Admin {
 		}
 
 		$stats       = Postwave_Mail_Log::get_stats();
-		$entries     = Postwave_Mail_Log::get_entries();
 		$tab         = isset( $_GET['tab'] ) ? sanitize_key( $_GET['tab'] ) : 'general'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$is_setup    = empty( $options['server_url'] ) && empty( $options['wizard_dismissed'] );
 		$retry_count = Postwave_Retry_Queue::get_count();
@@ -475,5 +496,105 @@ class Postwave_Admin {
 		}, $identities );
 
 		wp_send_json_success( array( 'identities' => $safe ) );
+	}
+
+	// ── v1.5: Stats dashboard ─────────────────────────────────────────────────
+
+	public function ajax_get_stats() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'Permission denied.', 'tahhan-jmap-mailer' ) ) );
+		}
+		check_ajax_referer( 'postwave_get_stats', 'nonce' );
+
+		$stats = Postwave_Mail_Log::get_stats_full();
+		$chart = Postwave_Mail_Log::get_per_day_stats( 14 );
+
+		wp_send_json_success( array_merge( $stats, array( 'chart' => $chart ) ) );
+	}
+
+	public function ajax_get_log() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'Permission denied.', 'tahhan-jmap-mailer' ) ) );
+		}
+		check_ajax_referer( 'postwave_get_log', 'nonce' );
+
+		$result = Postwave_Mail_Log::get_entries_paged( array(
+			'page'     => max( 1, (int) ( $_POST['page']     ?? 1 ) ),
+			'per_page' => 25,
+			'status'   => sanitize_key( $_POST['status']   ?? '' ),
+			'search'   => sanitize_text_field( wp_unslash( $_POST['search'] ?? '' ) ),
+			'order'    => sanitize_key( $_POST['order']    ?? 'desc' ),
+		) );
+
+		wp_send_json_success( $result );
+	}
+
+	/**
+	 * Filter-aware CSV export (admin-post handler).
+	 */
+	public function export_log_filtered() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Permission denied.', 'tahhan-jmap-mailer' ) );
+		}
+		check_admin_referer( 'postwave_export_log_filtered' );
+
+		$all = Postwave_Mail_Log::get_entries_paged( array(
+			'page'     => 1,
+			'per_page' => 10000,
+			'status'   => sanitize_key( $_POST['status']   ?? '' ),
+			'search'   => sanitize_text_field( wp_unslash( $_POST['search'] ?? '' ) ),
+			'order'    => 'desc',
+		) );
+
+		$entries  = $all['rows'] ?? array();
+		$cols     = array( 'Date', 'Status', 'Retry', 'From', 'To', 'Subject', 'Error', 'Opened', 'Account ID', 'Identity ID', 'Email ID', 'Attachments' );
+		$lines    = array( implode( ',', array_map( array( $this, 'csv_cell' ), $cols ) ) );
+
+		foreach ( $entries as $e ) {
+			$retry = '';
+			if ( 'retried' === ( $e['retry_status'] ?? '' ) ) {
+				$retry = 'retried (' . (int) $e['retry_count'] . 'x)';
+			} elseif ( 'exhausted' === ( $e['retry_status'] ?? '' ) ) {
+				$retry = 'exhausted (' . (int) $e['retry_count'] . 'x)';
+			}
+			$opened  = ! empty( $e['opened_at'] ) ? gmdate( 'Y-m-d H:i:s', (int) $e['opened_at'] ) : '';
+			$lines[] = implode( ',', array_map( array( $this, 'csv_cell' ), array(
+				gmdate( 'Y-m-d H:i:s', (int) ( $e['timestamp'] ?? 0 ) ),
+				$e['status']          ?? '',
+				$retry,
+				$e['from']            ?? '',
+				$e['to']              ?? '',
+				$e['subject']         ?? '',
+				$e['error']           ?? '',
+				$opened,
+				$e['account_id']      ?? '',
+				$e['identity_id']     ?? '',
+				$e['email_id']        ?? '',
+				(int) ( $e['attachment_count'] ?? 0 ),
+			) ) );
+		}
+
+		$csv      = implode( "\r\n", $lines );
+		$filename = 'tahhan-jmap-mail-log-' . gmdate( 'Y-m-d' ) . '.csv';
+
+		header( 'Content-Type: text/csv; charset=utf-8' );
+		header( 'Content-Disposition: attachment; filename="' . sanitize_file_name( $filename ) . '"' );
+		header( 'Content-Length: ' . mb_strlen( $csv, '8bit' ) );
+		header( 'Pragma: no-cache' );
+		header( 'Expires: 0' );
+		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		echo $csv;
+		exit;
+	}
+
+	private function csv_cell( $value ) {
+		$value = (string) $value;
+		if ( isset( $value[0] ) && in_array( $value[0], array( '=', '+', '-', '@' ), true ) ) {
+			$value = "'" . $value;
+		}
+		if ( false !== strpos( $value, ',' ) || false !== strpos( $value, '"' ) || false !== strpos( $value, "\n" ) ) {
+			$value = '"' . str_replace( '"', '""', $value ) . '"';
+		}
+		return $value;
 	}
 }

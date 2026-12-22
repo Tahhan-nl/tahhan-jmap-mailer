@@ -3,7 +3,7 @@ Contributors: mustafatahhan
 Tags: email, mail, jmap, smtp, transactional-email
 Requires at least: 6.4
 Tested up to: 7.2
-Stable tag: 1.4.2
+Stable tag: 1.5.0
 Requires PHP: 8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -112,6 +112,16 @@ Go to **Tahhan JMAP Mailer -> Connection** and click "Test connection". The plug
 7. Routing tab — routing rules table with priority ordering, condition summary, account badges, and enable/disable status.
 
 == Changelog ==
+
+= 1.5.0 =
+* New: Mail log moved from wp_options to a dedicated database table (`{prefix}postwave_mail_log`) — supports unlimited entries, faster queries, and automatic rotation via WP-Cron
+* New: Statistics dashboard (Stats tab) with KPI tiles, 14-day send/fail trend chart (native Canvas), per-account breakdown, and per-rule breakdown
+* New: Improved mail log table — AJAX-driven with live search, status filter (All / Sent / Failed), 25-per-page pagination, and sort controls
+* New: Filter-aware CSV export — exports only the rows matching the active search and status filter
+* New: Routing tab now shows per-rule stat badges ("X sent / Y% err — 7d") sourced from the mail log
+* New: `log_cap` setting (100–10 000 entries, default 500) with automatic cron-based cleanup of oldest rows
+* Improved: Mail log data is automatically migrated from the old wp_options format on upgrade; no manual action required
+* Improved: `get_stats()` now uses a single SQL aggregation query instead of a PHP loop over all log entries
 
 = 1.4.2 =
 * Compatibility: Tested up to WordPress 7.2

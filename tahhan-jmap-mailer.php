@@ -3,7 +3,7 @@
  * Plugin Name: Tahhan JMAP Mailer
  * Plugin URI:  https://github.com/Tahhan-nl/tahhan-jmap-mailer
  * Description: Sends WordPress emails via the modern JMAP protocol (RFC 8620/8621). No SMTP ports needed — works with Stalwart, Fastmail, Cyrus and more. Includes live connection testing and full mail logging.
- * Version:     1.4.2
+ * Version:     1.5.0
  * Author:      Tahhan
  * Author URI:  https://tahhan.nl
  * License:     GPL-2.0-or-later
@@ -26,7 +26,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * @license GPL-2.0-or-later
  */
 
-define( 'POSTWAVE_VERSION',      '1.4.2' );
+define( 'POSTWAVE_VERSION',      '1.5.0' );
 define( 'POSTWAVE_PLUGIN_DIR',   plugin_dir_path( __FILE__ ) );
 define( 'POSTWAVE_PLUGIN_URL',   plugin_dir_url( __FILE__ ) );
 define( 'POSTWAVE_PLUGIN_BASE',  plugin_basename( __FILE__ ) );
@@ -36,6 +36,7 @@ define( 'POSTWAVE_RETRY_OPTION',  'postwave_retry_queue' );
 define( 'POSTWAVE_ACCOUNTS_OPTION', 'postwave_accounts' );
 define( 'POSTWAVE_ROUTING_OPTION',  'postwave_routing_rules' );
 
+require_once POSTWAVE_PLUGIN_DIR . 'includes/class-db-migrator.php';
 require_once POSTWAVE_PLUGIN_DIR . 'includes/class-jmap-client.php';
 require_once POSTWAVE_PLUGIN_DIR . 'includes/class-mail-log.php';
 require_once POSTWAVE_PLUGIN_DIR . 'includes/class-retry-queue.php';
@@ -104,6 +105,7 @@ function postwave_activate() {
 		'identity_name'    => '',
 		'identity_email'   => '',
 		'tracking_enabled' => 0,
+		'log_cap'          => 500,
 	);
 	$merged = array_merge( $defaults, $existing );
 	if ( $merged !== $existing ) {
@@ -114,10 +116,16 @@ function postwave_activate() {
 
 	// v1.2: migrate existing settings to account manager.
 	Postwave_Account_Manager::maybe_migrate();
+
+	// v1.5: create/update DB table and migrate old wp_options log.
+	Postwave_DB_Migrator::run();
 }
 register_activation_hook( __FILE__, 'postwave_activate' );
 
 function postwave_deactivate() {
 	Postwave_Retry_Queue::unschedule();
+	Postwave_DB_Migrator::unschedule_cleanup();
 }
 register_deactivation_hook( __FILE__, 'postwave_deactivate' );
+
+add_action( 'postwave_log_cleanup', array( 'Postwave_DB_Migrator', 'run_cleanup' ) );

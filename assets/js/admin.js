@@ -320,6 +320,8 @@
     initRoutingUI();
     initWizardOverlay();
     initRelativeTime();
+    initLogTable();
+    initRuleBadges();
 
     var url = window.location.href;
     if ( url.indexOf( 'settings-updated=1' ) !== -1 || url.indexOf( 'saved=1' ) !== -1 ) {
@@ -634,6 +636,232 @@
     }
 
     showStep( 0 );
+  }
+
+  // ── Log table (AJAX-driven, v1.5) ─────────────────────────────
+  function initLogTable() {
+    var wrap    = document.getElementById( 'pw-log-table-wrap' );
+    var pagWrap = document.getElementById( 'pw-log-pagination' );
+    var search  = document.getElementById( 'pw-log-search' );
+    var filter  = document.getElementById( 'pw-log-status-filter' );
+    var expForm = document.getElementById( 'pw-log-export-form' );
+    if ( ! wrap ) return;
+
+    var state   = { page: 1, search: '', status: '', total: 0 };
+    var debTimer;
+    var PER_PAGE = 25;
+
+    function escHtml( s ) {
+      return String( s )
+        .replace( /&/g, '&amp;' )
+        .replace( /</g, '&lt;' )
+        .replace( />/g, '&gt;' )
+        .replace( /"/g, '&quot;' );
+    }
+
+    function fmtDate( ts ) {
+      if ( ! ts ) return '—';
+      var d = new Date( ts * 1000 );
+      var pad = function( n ) { return ( n < 10 ? '0' : '' ) + n; };
+      return d.getFullYear() + '-' + pad( d.getMonth() + 1 ) + '-' + pad( d.getDate() )
+        + ' ' + pad( d.getHours() ) + ':' + pad( d.getMinutes() );
+    }
+
+    function statusBadge( row ) {
+      var sent  = row.status === 'sent';
+      var html  = '<span class="pw-badge-pill pw-badge-pill-' + ( sent ? 'success' : 'danger' ) + '">'
+        + escHtml( sent ? 'Sent' : 'Failed' ) + '</span>';
+      if ( row.retry_status === 'retried' ) {
+        html += ' <span class="pw-badge pw-badge--retried" title="Sent via retry queue">retry '
+          + escHtml( row.retry_count || 1 ) + 'x</span>';
+      } else if ( row.retry_status === 'exhausted' ) {
+        html += ' <span class="pw-badge pw-badge--exhausted" title="All retries exhausted">exhausted</span>';
+      }
+      return html;
+    }
+
+    function openedCell( row ) {
+      if ( row.opened_at ) {
+        return '<span class="pw-opened-yes" title="' + escHtml( fmtDate( row.opened_at ) ) + '">'
+          + '<svg viewBox="0 0 20 20" fill="currentColor" width="13" height="13" style="vertical-align:-2px;margin-right:3px"><path d="M10 12a2 2 0 100-4 2 2 0 000 4z"/><path fill-rule="evenodd" d="M.458 10C1.732 5.943 5.522 3 10 3s8.268 2.943 9.542 7c-1.274 4.057-5.064 7-9.542 7S1.732 14.057.458 10zM14 10a4 4 0 11-8 0 4 4 0 018 0z" clip-rule="evenodd"/></svg>'
+          + escHtml( fmtDate( row.opened_at ) ) + '</span>';
+      }
+      return '<span class="pw-opened-no">—</span>';
+    }
+
+    function detailPanel( row ) {
+      var items = [];
+      if ( row.from )        items.push( '<div><dt>From</dt><dd><code>' + escHtml( row.from ) + '</code></dd></div>' );
+      if ( row.account_id )  items.push( '<div><dt>Account</dt><dd><code>' + escHtml( row.account_id ) + '</code></dd></div>' );
+      if ( row.identity_id ) items.push( '<div><dt>Identity</dt><dd><code>' + escHtml( row.identity_id ) + '</code></dd></div>' );
+      if ( row.email_id )    items.push( '<div><dt>Email ID</dt><dd><code>' + escHtml( row.email_id ) + '</code></dd></div>' );
+      if ( row.opened_at )   items.push( '<div><dt>Opened</dt><dd>' + escHtml( fmtDate( row.opened_at ) ) + '</dd></div>' );
+      if ( row.error )       items.push( '<div class="pw-detail-error"><dt>Error</dt><dd>' + escHtml( row.error ) + '</dd></div>' );
+      if ( ! items.length ) return '';
+      return '<button type="button" class="pw-detail-btn">Details ▾</button>'
+        + '<dl class="pw-detail-panel" style="display:none">' + items.join( '' ) + '</dl>';
+    }
+
+    function renderTable( rows ) {
+      if ( ! rows.length ) {
+        wrap.innerHTML = '<div class="pw-empty-state">'
+          + '<div class="pw-empty-icon"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="6" y="10" width="36" height="28" rx="3"/><polyline points="6,16 24,26 42,16"/></svg></div>'
+          + '<h4>No log entries found</h4>'
+          + '<p>' + ( state.search || state.status ? 'Try a different filter or search term.' : 'Sent and failed emails appear here once active.' ) + '</p>'
+          + '</div>';
+        return;
+      }
+
+      var html = '<div class="pw-table-scroll"><table class="pw-table"><thead><tr>'
+        + '<th>Status</th><th>Date / Time</th><th>To</th><th>Subject</th><th>Opened</th><th>Details</th>'
+        + '</tr></thead><tbody>';
+
+      rows.forEach( function( row ) {
+        html += '<tr>'
+          + '<td>' + statusBadge( row ) + '</td>'
+          + '<td class="pw-td-mono">' + escHtml( fmtDate( row.timestamp ) ) + '</td>'
+          + '<td class="pw-td-truncate" title="' + escHtml( row.to || '' ) + '">' + escHtml( row.to || '' ) + '</td>'
+          + '<td class="pw-td-truncate" title="' + escHtml( row.subject || '' ) + '">' + escHtml( row.subject || '' ) + '</td>'
+          + '<td class="pw-td-opened">' + openedCell( row ) + '</td>'
+          + '<td class="pw-td-detail">' + detailPanel( row ) + '</td>'
+          + '</tr>';
+      } );
+
+      html += '</tbody></table></div>';
+      wrap.innerHTML = html;
+
+      // Re-attach detail toggle listeners.
+      wrap.querySelectorAll( '.pw-detail-btn' ).forEach( function( btn ) {
+        btn.addEventListener( 'click', function() {
+          var panel = btn.nextElementSibling;
+          if ( ! panel ) return;
+          var open = panel.style.display === 'grid';
+          panel.style.display = open ? 'none' : 'grid';
+          btn.textContent = open ? 'Details ▾' : 'Details ▴';
+        } );
+      } );
+    }
+
+    function renderPagination( total ) {
+      if ( ! pagWrap ) return;
+      var pages = Math.ceil( total / PER_PAGE );
+      if ( pages <= 1 ) { pagWrap.innerHTML = ''; return; }
+
+      var from = ( state.page - 1 ) * PER_PAGE + 1;
+      var to   = Math.min( state.page * PER_PAGE, total );
+      var html = '<div class="pw-log-pager">'
+        + '<span class="pw-log-pager-info">' + from + '–' + to + ' of ' + total + '</span>';
+
+      if ( state.page > 1 ) {
+        html += '<button class="pw-btn pw-btn-secondary pw-btn--sm" data-page="' + ( state.page - 1 ) + '">&laquo; Prev</button>';
+      }
+      for ( var p = Math.max( 1, state.page - 2 ); p <= Math.min( pages, state.page + 2 ); p++ ) {
+        html += '<button class="pw-btn ' + ( p === state.page ? 'pw-btn-primary' : 'pw-btn-secondary' )
+          + ' pw-btn--sm" data-page="' + p + '">' + p + '</button>';
+      }
+      if ( state.page < pages ) {
+        html += '<button class="pw-btn pw-btn-secondary pw-btn--sm" data-page="' + ( state.page + 1 ) + '">Next &raquo;</button>';
+      }
+      html += '</div>';
+      pagWrap.innerHTML = html;
+
+      pagWrap.querySelectorAll( '[data-page]' ).forEach( function( btn ) {
+        btn.addEventListener( 'click', function() {
+          state.page = parseInt( btn.getAttribute( 'data-page' ), 10 );
+          loadPage();
+        } );
+      } );
+    }
+
+    function loadPage() {
+      wrap.innerHTML = '<div class="pw-stats-loading">'
+        + '<svg class="pw-spin" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10" stroke-opacity=".25"/><path d="M12 2a10 10 0 010 20"/></svg>'
+        + '<span>Loading\u2026</span></div>';
+
+      var fd = new FormData();
+      fd.append( 'action', 'postwave_get_log' );
+      fd.append( 'nonce',  ( cfg.get_log_nonce || '' ) );
+      fd.append( 'page',   state.page );
+      fd.append( 'search', state.search );
+      fd.append( 'status', state.status );
+
+      fetch( cfg.ajax_url, { method: 'POST', body: fd, credentials: 'same-origin' } )
+        .then( function( r ) { return r.json(); } )
+        .then( function( r ) {
+          if ( r.success ) {
+            state.total = r.data.total || 0;
+            renderTable( r.data.rows || [] );
+            renderPagination( state.total );
+          } else {
+            wrap.innerHTML = '<p class="pw-notice pw-notice-error">Could not load log. Please refresh.</p>';
+          }
+        } )
+        .catch( function() {
+          wrap.innerHTML = '<p class="pw-notice pw-notice-error">Network error. Please refresh.</p>';
+        } );
+    }
+
+    // Sync export form hidden fields with current filter state.
+    function syncExportForm() {
+      if ( ! expForm ) return;
+      var sEl = document.getElementById( 'pw-log-export-search' );
+      var stEl = document.getElementById( 'pw-log-export-status' );
+      if ( sEl )  sEl.value  = state.search;
+      if ( stEl ) stEl.value = state.status;
+    }
+
+    if ( search ) {
+      search.addEventListener( 'input', function() {
+        clearTimeout( debTimer );
+        debTimer = setTimeout( function() {
+          state.search = search.value.trim();
+          state.page   = 1;
+          syncExportForm();
+          loadPage();
+        }, 350 );
+      } );
+    }
+
+    if ( filter ) {
+      filter.addEventListener( 'change', function() {
+        state.status = filter.value;
+        state.page   = 1;
+        syncExportForm();
+        loadPage();
+      } );
+    }
+
+    loadPage();
+  }
+
+  // ── Routing rule stat badges (v1.5) ───────────────────────────
+  function initRuleBadges() {
+    var badges = ( cfg.rule_badges && typeof cfg.rule_badges === 'object' ) ? cfg.rule_badges : {};
+    if ( ! Object.keys( badges ).length ) return;
+
+    document.querySelectorAll( '.pw-edit-rule-btn' ).forEach( function( btn ) {
+      var data = {};
+      try { data = JSON.parse( btn.getAttribute( 'data-rule' ) || '{}' ); } catch ( e ) { return; }
+      var ruleId = data.id;
+      if ( ! ruleId || ! badges[ ruleId ] ) return;
+
+      var b     = badges[ ruleId ];
+      var total = b.total || 0;
+      if ( ! total ) return;
+
+      var row      = btn.closest( 'tr' );
+      if ( ! row ) return;
+      var nameTd = row.querySelectorAll( 'td' )[ 1 ];
+      if ( ! nameTd ) return;
+
+      var badge = document.createElement( 'span' );
+      badge.className = 'pw-rule-stat-badge' + ( b.fail_pct > 0 ? ' pw-rule-stat-badge--warn' : '' );
+      badge.title     = b.sent + ' sent, ' + b.failed + ' failed in last 7 days';
+      badge.textContent = b.sent + ' sent'
+        + ( b.fail_pct > 0 ? ' / ' + b.fail_pct + '% err' : '' )
+        + ' (7d)';
+      nameTd.appendChild( badge );
+    } );
   }
 
   // ── Relative time ─────────────────────────────────────────────

@@ -166,6 +166,7 @@ $icon_check      = '<svg viewBox="0 0 20 20" fill="currentColor" width="14" heig
   /* ── Tab meta ── */
   $icon_accounts = '<svg viewBox="0 0 20 20" fill="currentColor" width="16" height="16"><path d="M9 6a3 3 0 11-6 0 3 3 0 016 0zM17 6a3 3 0 11-6 0 3 3 0 016 0zM12.93 17c.046-.327.07-.66.07-1a6.97 6.97 0 00-1.5-4.33A5 5 0 0119 16v1h-6.07zM6 11a5 5 0 015 5v1H1v-1a5 5 0 015-5z"/></svg>';
   $icon_routing  = '<svg viewBox="0 0 20 20" fill="currentColor" width="16" height="16"><path fill-rule="evenodd" d="M12.293 5.293a1 1 0 011.414 0l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414-1.414L14.586 11H3a1 1 0 110-2h11.586l-2.293-2.293a1 1 0 010-1.414z" clip-rule="evenodd"/></svg>';
+  $icon_stats    = '<svg viewBox="0 0 20 20" fill="currentColor" width="16" height="16"><path d="M2 11a1 1 0 011-1h2a1 1 0 011 1v5a1 1 0 01-1 1H3a1 1 0 01-1-1v-5zM8 7a1 1 0 011-1h2a1 1 0 011 1v9a1 1 0 01-1 1H9a1 1 0 01-1-1V7zM14 4a1 1 0 011-1h2a1 1 0 011 1v12a1 1 0 01-1 1h-2a1 1 0 01-1-1V4z"/></svg>';
 
   $tab_meta = array(
     'general'    => array(
@@ -192,6 +193,11 @@ $icon_check      = '<svg viewBox="0 0 20 20" fill="currentColor" width="14" heig
       'label' => __( 'Mail Log', 'tahhan-jmap-mailer' ),
       'desc'  => __( 'Last 100 send attempts. Message bodies are never stored.', 'tahhan-jmap-mailer' ),
       'icon'  => $icon_log,
+    ),
+    'stats'      => array(
+      'label' => __( 'Statistics', 'tahhan-jmap-mailer' ),
+      'desc'  => __( 'Send statistics, open rate and per-account breakdown.', 'tahhan-jmap-mailer' ),
+      'icon'  => $icon_stats,
     ),
   );
   $current_meta = isset( $tab_meta[ $tab ] ) ? $tab_meta[ $tab ] : $tab_meta['general'];
@@ -931,7 +937,7 @@ $icon_check      = '<svg viewBox="0 0 20 20" fill="currentColor" width="14" heig
       </div>
 
       <!-- ══ TAB: LOG ══ -->
-      <?php else : ?>
+      <?php elseif ( $tab === 'log' ) : ?>
 
       <div class="pw-panel">
         <div class="pw-panel-header pw-panel-header-row">
@@ -939,11 +945,12 @@ $icon_check      = '<svg viewBox="0 0 20 20" fill="currentColor" width="14" heig
             <h3><?php esc_html_e( 'Mail Log', 'tahhan-jmap-mailer' ); ?></h3>
             <p><?php esc_html_e( 'Last 100 send attempts. Bodies are never stored.', 'tahhan-jmap-mailer' ); ?></p>
           </div>
-          <?php if ( ! empty( $entries ) ) : ?>
           <div style="display:flex;gap:8px;align-items:center;flex-shrink:0;">
-            <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
-              <input type="hidden" name="action" value="postwave_export_log">
-              <?php wp_nonce_field( 'postwave_export_log' ); ?>
+            <form id="pw-log-export-form" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
+              <input type="hidden" name="action" value="postwave_export_log_filtered">
+              <input type="hidden" id="pw-log-export-search" name="search" value="">
+              <input type="hidden" id="pw-log-export-status" name="status" value="">
+              <?php wp_nonce_field( 'postwave_export_log_filtered' ); ?>
               <button type="submit" class="pw-btn pw-btn-secondary pw-btn--sm">
                 &#8595; <?php esc_html_e( 'Export CSV', 'tahhan-jmap-mailer' ); ?>
               </button>
@@ -958,19 +965,31 @@ $icon_check      = '<svg viewBox="0 0 20 20" fill="currentColor" width="14" heig
               </button>
             </form>
           </div>
-          <?php endif; ?>
         </div>
         <div class="pw-panel-body pw-panel-body-flush">
 
-          <?php if ( empty( $entries ) ) : ?>
-          <div class="pw-empty-state">
-            <div class="pw-empty-icon">
-              <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="6" y="10" width="36" height="28" rx="3"/><polyline points="6,16 24,26 42,16"/></svg>
+          <!-- Filter bar -->
+          <div class="pw-log-filter-bar">
+            <div class="pw-log-search-wrap">
+              <svg class="pw-log-search-icon" viewBox="0 0 20 20" fill="currentColor" width="14" height="14"><path fill-rule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clip-rule="evenodd"/></svg>
+              <input type="text" id="pw-log-search" placeholder="<?php esc_attr_e( 'Search recipient or subject...', 'tahhan-jmap-mailer' ); ?>" autocomplete="off">
             </div>
-            <h4><?php esc_html_e( 'No emails logged yet', 'tahhan-jmap-mailer' ); ?></h4>
-            <p><?php esc_html_e( 'Sent and failed emails will appear here once Tahhan JMAP Mailer is active.', 'tahhan-jmap-mailer' ); ?></p>
+            <select id="pw-log-status-filter">
+              <option value=""><?php esc_html_e( 'All statuses', 'tahhan-jmap-mailer' ); ?></option>
+              <option value="sent"><?php esc_html_e( 'Sent', 'tahhan-jmap-mailer' ); ?></option>
+              <option value="failed"><?php esc_html_e( 'Failed', 'tahhan-jmap-mailer' ); ?></option>
+            </select>
           </div>
-          <?php else : ?>
+          <!-- Dynamic log table (filled by JS) -->
+          <div id="pw-log-table-wrap">
+            <div class="pw-stats-loading">
+              <svg class="pw-spin" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10" stroke-opacity=".25"/><path d="M12 2a10 10 0 010 20"/></svg>
+              <span><?php esc_html_e( 'Loading log...', 'tahhan-jmap-mailer' ); ?></span>
+            </div>
+          </div>
+          <!-- Pagination -->
+          <div id="pw-log-pagination"></div>
+          <?php if ( false ) : ?>
           <div class="pw-table-scroll">
             <table class="pw-table">
               <thead>
@@ -1053,6 +1072,17 @@ $icon_check      = '<svg viewBox="0 0 20 20" fill="currentColor" width="14" heig
           <?php endif; ?>
 
         </div>
+      </div>
+
+      <?php elseif ( $tab === 'stats' ) : ?>
+
+      <!-- ══════════════ STATISTICS TAB ══════════════ -->
+      <div class="pw-section">
+        <div class="pw-section-header">
+          <h2 class="pw-section-title"><?php esc_html_e( 'Statistics', 'tahhan-jmap-mailer' ); ?></h2>
+          <p class="pw-section-desc"><?php esc_html_e( 'Send statistics, open rate trend and per-account breakdown. Data loaded via AJAX.', 'tahhan-jmap-mailer' ); ?></p>
+        </div>
+        <div id="pw-stats-root"></div>
       </div>
 
       <?php endif; /* tab switch */ ?>
