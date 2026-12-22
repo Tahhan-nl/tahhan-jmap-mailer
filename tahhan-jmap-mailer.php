@@ -3,16 +3,16 @@
  * Plugin Name: Tahhan JMAP Mailer
  * Plugin URI:  https://github.com/Tahhan-nl/tahhan-jmap-mailer
  * Description: Sends WordPress emails via the modern JMAP protocol (RFC 8620/8621). No SMTP ports needed — works with Stalwart, Fastmail, Cyrus and more. Includes live connection testing and full mail logging.
- * Version:     1.4.1
+ * Version:     1.4.2
  * Author:      Tahhan
  * Author URI:  https://tahhan.nl
  * License:     GPL-2.0-or-later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: tahhan-jmap-mailer
  * Domain Path: /languages
- * Requires at least: 5.8
- * Tested up to: 6.8
- * Requires PHP: 7.4
+ * Requires at least: 6.4
+ * Tested up to: 7.2
+ * Requires PHP: 8.0
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -26,7 +26,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * @license GPL-2.0-or-later
  */
 
-define( 'POSTWAVE_VERSION',      '1.4.1' );
+define( 'POSTWAVE_VERSION',      '1.4.2' );
 define( 'POSTWAVE_PLUGIN_DIR',   plugin_dir_path( __FILE__ ) );
 define( 'POSTWAVE_PLUGIN_URL',   plugin_dir_url( __FILE__ ) );
 define( 'POSTWAVE_PLUGIN_BASE',  plugin_basename( __FILE__ ) );

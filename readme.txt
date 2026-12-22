@@ -1,10 +1,10 @@
 === Tahhan JMAP Mailer ===
 Contributors: mustafatahhan
 Tags: email, mail, jmap, smtp, transactional-email
-Requires at least: 5.8
-Tested up to: 6.8
-Stable tag: 1.4.1
-Requires PHP: 7.4
+Requires at least: 6.4
+Tested up to: 7.2
+Stable tag: 1.4.2
+Requires PHP: 8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -112,6 +112,11 @@ Go to **Tahhan JMAP Mailer -> Connection** and click "Test connection". The plug
 7. Routing tab — routing rules table with priority ordering, condition summary, account badges, and enable/disable status.
 
 == Changelog ==
+
+= 1.4.2 =
+* Compatibility: Tested up to WordPress 7.2
+* Compatibility: Minimum WordPress version raised to 6.4 (5.8 is long EOL)
+* Compatibility: Minimum PHP version raised to 8.0 (7.4 is EOL since November 2022)
 
 = 1.4.1 =
 * Fixed: Wizard Step 2 identity fields were outside any form and never saved — wrapped in a proper form so identity settings are now stored when clicking Save & Continue
